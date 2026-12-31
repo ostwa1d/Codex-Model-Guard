@@ -1,4 +1,4 @@
-"""Model Guard 1.3.0 offline acceptance and regression checks. No Codex turns."""
+"""Model Guard 1.3.1 offline acceptance and regression checks. No Codex turns."""
 import ast
 import hashlib
 import json

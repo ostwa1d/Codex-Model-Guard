@@ -655,7 +655,7 @@ def _thread_originator(tid: str) -> str | None:
 
 
 def run_probe(thread_id: str | None = None, model: str | None = None, effort: str | None = None,
-              fresh: bool = False, queries: int = 3, timeout: float = 300.0, trigger: str = "manual") -> dict:
+              fresh: bool = False, queries: int = 3, timeout: float = 300.0, trigger: str = "manual", env: dict | None = None) -> dict:
     """执行一次指纹探测并写入台账。返回含 assess/analysis/record 的 dict；
     error 非 None 时探测未成功。cmd_probe 和 watch 共用此函数。"""
     cb = find_codex_bin()
@@ -674,7 +674,7 @@ def run_probe(thread_id: str | None = None, model: str | None = None, effort: st
             record = appserver.probe_fresh(cb, model, effort=effort, queries=queries, timeout_s=timeout)
         else:
             record = appserver.probe_thread(cb, thread_id, queries=queries, timeout_s=timeout,
-                                            originator=_thread_originator(thread_id))
+                                            originator=_thread_originator(thread_id), env=env)
     except appserver.AppServerError as e:
         return {"error": str(e)}
     expected = record["thread"].get("model")

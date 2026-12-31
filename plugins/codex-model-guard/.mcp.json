@@ -8,7 +8,7 @@
         "-X",
         "utf8",
         "-c",
-        "import os,runpy; from pathlib import Path; root=Path(os.environ.get('CODEX_HOME') or Path.home()/'.codex')/'plugins/cache/model-guard-local/codex-model-guard'; entry='scripts/bridge.py'; runpy.run_path(str(next(root/v/entry for v in ('1.3.0','local') if (root/v/entry).is_file())),run_name='__main__')"
+        "import os,runpy; from pathlib import Path; root=Path(os.environ.get('CODEX_HOME') or Path.home()/'.codex')/'plugins/cache/model-guard-local/codex-model-guard'; entry='scripts/bridge.py'; runpy.run_path(str(next(root/v/entry for v in ('1.3.1','local') if (root/v/entry).is_file())),run_name='__main__')"
       ],
       "env_vars": ["CODEX_HOME"]
     }

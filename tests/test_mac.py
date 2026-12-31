@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix="guard CI ") as folder:
             return b"state = running" not in status
         wait_for(idle)
         service("update")
-        wait_for(lambda:mac.panel_status().get("panel_version")=="1.3.0")
+        wait_for(lambda:mac.panel_status().get("panel_version")=="1.3.1")
         assert stamp==(mac.BASE/"enabled.json").read_bytes()
         print("Agents, scheduler, loopback and MCP ready. Settings preserved.")
     finally:

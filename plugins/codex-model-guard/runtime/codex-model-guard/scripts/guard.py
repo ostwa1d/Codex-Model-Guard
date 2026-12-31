@@ -37,9 +37,12 @@ PAUSED_INTERVAL = 600
 FAMILY_RULE = "either-50"
 RETRY_MINUTES = (2, 5, 10)
 RECENT_SECONDS = 3600
-INFLIGHT_LIMIT = 360
 # A single runner makes the decision. Hooks only wait, never start an inference.
-PROBE_TIMEOUT = 240
+# Leave time for the CLI's WebSocket retries and HTTP fallback, including slow turn lists.
+SAMPLE_TIMEOUT = 300
+PROBE_TIMEOUT = SAMPLE_TIMEOUT + 300
+PREFLIGHT_TIMEOUT = 80
+INFLIGHT_LIMIT = PROBE_TIMEOUT + PREFLIGHT_TIMEOUT + 40
 WAIT_LIMIT = 6 * 3600
 HOOK_TIMEOUT = WAIT_LIMIT + 120
 EVENTS = ("PreModelRequest", "PreToolUse")
@@ -367,6 +370,48 @@ def family_action(scores):
     return "IN_FAMILY" if max(scores["sol"],scores["astra"]) >= 0.5 else "OUTSIDE"
 
 
+def failure_code(error):
+    """Report a bounded category only. Provider messages may include private data."""
+    text = str(error or "").lower()
+    if any(t in text for t in ("no finished turn", "no turns yet", "in-progress turn",
+                               "thread is busy", "in progress turn", "no persisted history")):
+        return "NO_HISTORY"
+    if any(t in text for t in ("timed out", "timeout", "time out")):
+        return "HISTORY_TIMEOUT" if any(k in text for k in ("thread/turns/list","thread/read")) else "SAMPLE_TIMEOUT"
+    if any(t in text for t in ("invalid prompt", "usage policy", "content_policy", "content filter")):
+        return "REJECTED"
+    if any(t in text for t in ("rate limit","rate_limit","usage limit","quota","429 too many")):
+        return "RATE_LIMIT"
+    if any(t in text for t in ("unauthorized", "authentication failed", "not logged in", "401 unauthorized")):
+        return "AUTH_REQUIRED"
+    if any(t in text for t in ("websocket", "connection reset", "connection refused", "stream disconnected",
+                               "error sending request", "network error", "dns error")):
+        return "CONNECTION"
+    if "attempted a tool" in text or "requested " in text and "refused" in text:
+        return "TOOL_REQUEST"
+    if "did not return a final text" in text:
+        return "EMPTY_REPLY"
+    return "PROBE_ERROR"
+
+
+def diagnostics(record):
+    details = {}
+    elapsed = record.get("elapsed_s")
+    if type(elapsed) in (float,int) and math.isfinite(elapsed) and elapsed >= 0:
+        details["elapsed_s"] = round(elapsed,1)
+    forks = record.get("forks")
+    if isinstance(forks,list) and forks and all(isinstance(f,dict) for f in forks):
+        details["attempts"] = len(forks)
+        issues = {}
+        for fork in forks:
+            if fork.get("error"):
+                code = failure_code(fork["error"])
+                issues[code] = issues.get(code,0)+1
+        if issues:
+            details["issues"] = issues
+    return details
+
+
 def classify(result, tid, model):
     """Preserve the detector verdict and apply the user's guard policy separately."""
     verdict = result.get("assess") or {}
@@ -375,13 +420,11 @@ def classify(result, tid, model):
     if result.get("error")=="SCORER_ERROR":
         return dict(data,reason="SCORER_ERROR")
     if result.get("error"):
-        error = str(result["error"]).lower()
-        data["reason"] = ("NO_HISTORY" if any(x in error for x in
-                          ("no finished turn", "no turns yet", "in-progress turn", "thread is busy",
-                           "in progress turn", "no persisted history")) else "PROBE_ERROR")
+        data["reason"] = failure_code(result["error"])
         return data
     if not family(model) or record.get("id") != tid or record.get("model") != model:
         return dict(data,reason="WRONG_TARGET")
+    data.update(diagnostics(result.get("record") or {}))
     analysis = result.get("analysis") or {}
     if not isinstance(analysis,dict):
         return dict(data,reason="NO_SCORES")
@@ -391,6 +434,9 @@ def classify(result, tid, model):
         return dict(data,reason="SCORER_ERROR")
     scores = family_scores(analysis)
     if not scores:
+        issues = data.get("issues",{})
+        if not data["samples"] and issues and sum(issues.values()) == data.get("attempts"):
+            return dict(data,reason=next(iter(issues)) if len(issues)==1 else "MULTIPLE_FAILURES")
         return dict(data,reason="NO_SAMPLE" if not data["samples"] else "NO_SCORES")
     # Rank individual models using the same validated global probabilities as the family totals.
     best = max(analysis["results"], key=lambda row: row["probability"])
@@ -635,16 +681,69 @@ def run_child(args, timeout):
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+def windows_loopback_proxy():
+    """Only reuse the user's explicit Windows proxy. Do not discover endpoints or change OS settings."""
+    if sys.platform != "win32":
+        return None
+    import urllib.request
+    try:
+        # Keep PAC, remote proxies, credentialed URLs, split routes and bypass rules with the client.
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as key:
+            try:
+                if winreg.QueryValueEx(key,"AutoConfigURL")[0]:
+                    return None
+            except FileNotFoundError:
+                pass
+        proxies = urllib.request.getproxies_registry()
+        proxy = proxies.get("https","")
+        if (proxies.get("http", proxy) != proxy
+                or not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}/?",proxy,re.I)
+                or not 1 <= int(proxy.rstrip("/").rsplit(":",1)[1]) <= 65535
+                or urllib.request.proxy_bypass_registry("chatgpt.com")
+                or urllib.request.proxy_bypass_registry("api.openai.com")):
+            return None
+        return proxy
+    except (OSError,ValueError,TypeError,AttributeError):
+        return None
+
+
+def sample_environment(provider, env):
+    """Build the private sampler environment without modifying the parent process."""
+    source = dict(env)
+    if provider != "openai":
+        return source,"default"
+    keys = {k.upper():v for k,v in env.items()}
+    if any(k in keys for k in ("HTTP_PROXY","HTTPS_PROXY","ALL_PROXY","WS_PROXY","WSS_PROXY")):
+        return source,"inherited"
+    from urllib.request import proxy_bypass_environment
+    bypass = keys.get("NO_PROXY","")
+    if bypass and any(proxy_bypass_environment(host,{"no":bypass})
+                      for host in ("chatgpt.com","api.openai.com")):
+        return source,"default"
+    proxy = windows_loopback_proxy()
+    if not proxy:
+        return source,"default"
+    source["HTTP_PROXY"] = source["HTTPS_PROXY"] = proxy
+    source["NO_PROXY"] = ",".join(filter(None,[bypass,"localhost","127.0.0.1","[::1]","::1"]))
+    return source,"system"
+
+
 def sample(job):
     # The detector uses separate ephemeral forks, with hooks disabled. Never use --fresh.
     n = detector()
     if not same(job):
         return {"action": "UNKNOWN", "reason": "STALE"}
-    r = n.run_probe(thread_id=job["id"], queries=3, timeout=140, trigger="codex-model-guard")
+    env, route = sample_environment(job["provider"], os.environ)
+    started = time.monotonic()
+    r = n.run_probe(thread_id=job["id"], queries=3, timeout=SAMPLE_TIMEOUT,
+                    trigger="codex-model-guard", env=env)
     meta = (r.get("record") or {}).get("thread") or {}
     if not r.get("error") and meta.get("provider") != job["provider"]:
         return {"action": "UNKNOWN", "reason": "PROVIDER_CHANGED"}
-    return classify(r, job["id"], job["model"])
+    return dict(classify(r, job["id"], job["model"]), route=route,
+                elapsed_s=round(time.monotonic()-started,1))
 
 
 def probe(job):
@@ -685,7 +784,7 @@ def transition(previous, job, result, cfg=None, start=None):
 
 def preflight():
     try:
-        doctor = run_child([NERF / "nerfed_win.py","doctor"],80)
+        doctor = run_child([NERF / "nerfed_win.py","doctor"],PREFLIGHT_TIMEOUT)
         return not doctor.returncode and "[FAIL]" not in doctor.stdout
     except (OSError,subprocess.TimeoutExpired):
         return False
@@ -737,9 +836,13 @@ def check(job, generation, unavailable=None, request=None):
         except Exception:
             result = dict(action="UNKNOWN",reason="PROBE_FAILED")
         with control_lock():
-            if (not enabled(generation) or not same(job) or result.get("reason")=="STALE"
+            if (not enabled(generation) or result.get("reason")=="STALE" or result.get("action")=="STALE"
                     or read(inflight(job),{}).get("request")!=ticket["request"]):
                 return {**job,"action":"STALE"}
+            if not same(job):
+                # If the user moved on during sampling, keep telemetry but never act on the next turn.
+                return {**job,"action":"STALE",**{k:result[k] for k in
+                        ("samples","attempts","issues","elapsed_s","route") if k in result}}
             if job.get("recent"):
                 decision={**job,**result,"change":"MEASURE","rule":FAMILY_RULE,"by_user":True,
                           "checked":stamp(),"at":time.time(),"revision":uuid.uuid4().hex}

@@ -18,7 +18,8 @@ ACTION = {"MANUAL_PAUSE": "手动请求暂停", "MANUAL_RESUME": "手动继续",
           "PAUSE": "已请求暂停", "WAIT": "保留暂停请求", "WAIT_TIMEOUT": "等待超时", "RESUME": "解除自动暂停",
           "SETTINGS": "设置更新", "POLICY": "策略更新", "ERROR": "等待重试", "STALE": "已跳过",
           "MEASURE": "手动重新检测", "SCAN": "检测中", "PASS": "检测完成"}
-REASONS = {"SCORER_ERROR":"评分器暂时不可用", "NO_HISTORY": "缺少可用历史轮次", "NO_SAMPLE": "没有有效样本", "NO_SCORES": "缺少有效分数",
+REASONS = {'SAMPLE_TIMEOUT': '采样超时', 'HISTORY_TIMEOUT': '读取对话超时', 'REJECTED': '服务端拒绝请求', 'RATE_LIMIT': '额度或速率受限', 'AUTH_REQUIRED': '需要重新登录', 'CONNECTION': '网络连接失败', 'TOOL_REQUEST': '采样触发工具调用', 'EMPTY_REPLY': '没有收到文本', 'MULTIPLE_FAILURES': '多个采样分支失败',
+           "SCORER_ERROR":"评分器暂时不可用", "NO_HISTORY": "缺少可用历史轮次", "NO_SAMPLE": "没有有效样本", "NO_SCORES": "缺少有效分数",
            "TIMEOUT": "探测超时", "PROBE_FAILED": "探测未完成", "PROBE_ERROR": "采样出错",
            "STALE": "轮次已变更", "WRONG_TARGET": "检测目标已变更", "PROVIDER_CHANGED": "供应商已变更",
            "DOCTOR_FAILED": "环境自检未通过"}
@@ -77,6 +78,15 @@ def result(row):
         n = row.get(key)
         if type(n) in (float, int) and 0 <= n <= 1:
             out[label] = "<50%" if n<.5 and f"{100*n:.4f}"=="50.0000" else f"{100*n:.4f}%"
+    if type(row.get("samples")) is int:
+        out["有效样本数"] = row["samples"]
+    if type(row.get("attempts")) is int:
+        out["采样分支数"] = row["attempts"]
+    if type(row.get("elapsed_s")) in (int,float):
+        out["检测耗时（秒）"] = row["elapsed_s"]
+    if isinstance(row.get("issues"),dict):
+        out["分支问题"] = {REASONS[key]:n for key,n in row["issues"].items()
+                           if key in REASONS and type(n) is int and n>0}
     if row.get("reason") in REASONS:
         out["原因"] = REASONS[row["reason"]]
     if row.get("manual") and row.get("held"):
@@ -160,7 +170,7 @@ def handle(msg):
             version = params.get("protocolVersion")
             payload = {"protocolVersion": version if version in PROTOCOLS else PROTOCOLS[0],
                        "capabilities": {"tools": {"listChanged": False}},
-                       "serverInfo": {"name": "model-guard", "version": "1.3.0"}}
+                       "serverInfo": {"name": "model-guard", "version": "1.3.1"}}
         elif method == "ping":
             payload = {}
         elif method == "tools/list":

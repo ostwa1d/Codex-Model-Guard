@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="model-guard-ui" content="1.3.0">
+<meta name="model-guard-ui" content="1.3.1">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>模型守护 · 对话日志</title>
 <link rel="icon" href="data:,">
@@ -529,7 +529,7 @@ const pct=n=>!Number.isFinite(n)?'':n<.5&&(n*100).toFixed(2)==='50.00'?'<50%':n>
 const scored=r=>Number.isFinite(r.sol)&&Number.isFinite(r.astra);
 const scores=r=>'Sol '+pct(r.sol)+' · Astra '+pct(r.astra);
 const short=s=>(s||'').replace(/^gpt-/i,'').replace(/-(sol|astra|terra|luna)$/i,(_,m)=>' '+m[0].toUpperCase()+m.slice(1));
-const reasons={SCORER_ERROR:'评分器暂时不可用',NO_HISTORY:'缺少可用历史轮次',NO_SAMPLE:'没有有效样本',NO_SCORES:'缺少有效的家族分数',TIMEOUT:'探测超时',PROBE_FAILED:'探测未完成',PROBE_ERROR:'采样出错',STALE:'轮次已变更',WRONG_TARGET:'检测目标已变更',PROVIDER_CHANGED:'供应商已变更',DOCTOR_FAILED:'环境自检未通过'};
+const reasons={SAMPLE_TIMEOUT:'采样超时',HISTORY_TIMEOUT:'读取对话超时',REJECTED:'服务端拒绝请求',RATE_LIMIT:'额度或速率受限',AUTH_REQUIRED:'需要重新登录',CONNECTION:'网络连接失败',TOOL_REQUEST:'采样触发工具调用',EMPTY_REPLY:'没有收到文本',MULTIPLE_FAILURES:'多个采样分支失败',SCORER_ERROR:'评分器暂时不可用',NO_HISTORY:'缺少可用历史轮次',NO_SAMPLE:'没有有效样本',NO_SCORES:'缺少有效的家族分数',TIMEOUT:'探测超时',PROBE_FAILED:'探测未完成',PROBE_ERROR:'采样出错',STALE:'轮次已变更',WRONG_TARGET:'检测目标已变更',PROVIDER_CHANGED:'供应商已变更',DOCTOR_FAILED:'环境自检未通过'};
 const results={match:['正常','good'],mismatch:['异常','bad'],retry:['等待重试','warn'],unscanned:['未检测','dim'],skipped:['已跳过','skip']};
 const phases={ended:['已停止','inactive'],running:['运行中','blue'],paused:['已暂停','violet'],requested:['已请求暂停','orange'],unconfirmed:['暂停未确认','ochre'],timeout:['等待超时','pink'],disabled:['未启用','inactive']};
 const specials={SCAN:['检测中','aqua'],PAUSED:['暂停已生效','violet'],MANUAL_PAUSE:['手动请求暂停','orange'],MANUAL_RESUME:['手动继续','blue'],POLICY:['策略更新','dim'],SETTINGS:['设置更新','dim'],WAIT_TIMEOUT:['等待超时','pink'],STALE:['已跳过','skip'],ERROR:['等待重试','warn']};
@@ -565,6 +565,10 @@ function closestModel(r){
    line(outside?'库内最像':'最像',label,r.p,outside?' runner':'',candidate(r));
  }
  return group.childElementCount?group:null;
+}
+function issueList(r){
+ return Object.entries(r.issues||{}).filter(([k,n])=>Object.hasOwn(reasons,k)&&Number.isInteger(n)&&n>0)
+  .map(([k,n])=>reasons[k]+' × '+n).join(' · ');
 }
 function reason(r){
  if(r.kind==='ERROR'&&r.detail==='AttributeError')return '守护程序执行出错';
@@ -792,7 +796,8 @@ function describe(r){
  const box=el('div','more');
  const raw={INVALID:'无有效样本',MATCH:'匹配',SUSPICIOUS:'存疑',MISMATCH:'不匹配',UNLISTED:'未收录',UNKNOWN:'未标定'};
  const fields=[['时间',new Date(r.timestamp).toLocaleString('zh-CN',{hour12:false})],['选用模型',r.model],
- ['Sol',pct(r.sol)],['Astra',pct(r.astra)],['库内最像',r.top?candidate(r):''],['单个模型置信度',pct(r.p)],['有效样本',Number.isInteger(r.samples)?r.samples+' 个':''],
+ ['Sol',pct(r.sol)],['Astra',pct(r.astra)],['库内最像',r.top?candidate(r):''],['单个模型置信度',pct(r.p)],['有效样本',Number.isInteger(r.samples)?r.samples+(r.attempts?' / '+r.attempts:' 个'):''],
+ ['检测耗时',Number.isFinite(r.elapsed_s)?r.elapsed_s+' 秒':''],['网络配置',({system:'系统本地代理',inherited:'沿用进程代理',default:'客户端默认'})[r.route]||''],
  ['库外概率',pct(r.unknown)],['指纹库',r.bank?r.bank.slice(0,10):''],['版本判断',r.raw?(raw[r.raw]||r.raw):''],['策略',typeof r.auto==='boolean'?(r.auto?'自动暂停':'仅记录'):'']];
  for(const [key,value] of fields)if(value){const x=el('span','',key);x.append(el('b','',value));box.append(x)}
  const notes={
@@ -806,9 +811,10 @@ function describe(r){
  };
  const findings={match:'Sol 或 Astra 至少有一个达到 50%。',mismatch:r.superseded?'本次探测期间已手动放行，保留手动操作。':'Sol 和 Astra 都低于 50%。',retry:'本次没有得到可用分数，保留原对话状态。',skipped:'本次结果未应用。'};
  const msg=notes[r.kind]||findings[r.verdict];
- if(r.by_user)box.append(el('p','hint',r.recent?'手动检测 · 仅记录本次结果，未重启对话。':'手动检测 · 按当前异常处理处理。'));
+ if(r.by_user&&r.kind!=='STALE')box.append(el('p','hint',r.recent?'手动检测 · 仅记录本次结果，未重启对话。':'手动检测 · 按当前异常处理处理。'));
  if(msg)box.append(el('p','',msg));
- if(reason(r))box.append(el('p','hint',reason(r)+(r.kind==='ERROR'&&r.detail==='AttributeError'?' · AttributeError':'')));
+ if(issueList(r))box.append(el('p','hint',issueList(r)));
+ else if(reason(r))box.append(el('p','hint',reason(r)+(r.kind==='ERROR'&&r.detail==='AttributeError'?' · AttributeError':'')));
  if(r.legacy&&scored(r))box.append(el('p','hint','历史回看 · 按当前 50% 规则显示，暂停和继续保留当时的实际记录。'));
  if(r.retry_minutes)box.append(el('p','hint','连续未取得分数 '+r.retries+' 次，本轮若仍活跃，约 '+r.retry_minutes+' 分钟后自动重试。'));
  return box;
@@ -832,7 +838,7 @@ function makeRow(r,bundleSize=0,nested=false){
  const desc=el('div','desc');
  if(scored(r))desc.append(el('span','family','Sol '+pct(r.sol)),el('span','family','Astra '+pct(r.astra)));
  else if(r.top&&r.verdict!=='retry')desc.append(el('span','',candidate(r)),el('b','',pct(r.p)));
- const detail=reason(r)||(r.legacy&&scored(r)?'历史回看':r.retry_minutes?r.retry_minutes+' 分钟后重试':'');
+ const detail=reason(r)||issueList(r)||(r.legacy&&scored(r)?'历史回看':r.retry_minutes?r.retry_minutes+' 分钟后重试':'');
  if(!nested&&detail)desc.append(el('span',scored(r)?'subline':'reason',detail));
  line.append(verdict,desc,stamp(r));
  if(nested)line.append(el('span','reason',detail));
@@ -899,7 +905,7 @@ function drawLog(reset=false){
   else if(filter==='resume'){if(!['RESUME','MANUAL_RESUME'].includes(r.kind))return false}
   else if(filter==='control'){if(!r.by_user&&!['MANUAL_RESUME','MANUAL_PAUSE','POLICY','SETTINGS'].includes(r.kind))return false}
   else if(filter!=='all'&&filter!==r.verdict)return false;
-  return !q||[r.name,r.model,short(r.model),r.top,short(r.top),r.provider,scored(r)?scores(r):"",reason(r),byKind(r)[0],effect(r)].join(' ').toLowerCase().includes(q);
+  return !q||[r.name,r.model,short(r.model),r.top,short(r.top),r.provider,scored(r)?scores(r):"",reason(r),issueList(r),byKind(r)[0],effect(r)].join(' ').toLowerCase().includes(q);
  });
  const group=mode==='groups'&&!tid;
  $('groups').setAttribute('aria-pressed',String(group));$('timeline').setAttribute('aria-pressed',String(!group));

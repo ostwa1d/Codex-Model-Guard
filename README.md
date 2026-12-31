@@ -1,6 +1,6 @@
 # Codex Model Guard · 模型守护
 
-**Windows 与 Apple Silicon Mac 上的 Codex 本地插件**　·　[下载 v1.3.0](https://github.com/ostwa1d/Codex-Model-Guard/releases/tag/v1.3.0)　·　[安装](#安装)　·　[题库与致谢](#题库与致谢)　·　[MIT](LICENSE)
+**Windows 与 Apple Silicon Mac 上的 Codex 本地插件**　·　[下载 v1.3.1](https://github.com/ostwa1d/Codex-Model-Guard/releases/tag/v1.3.1)　·　[安装](#安装)　·　[题库与致谢](#题库与致谢)　·　[MIT](LICENSE)
 
 用一张实时看板跟踪活跃对话的模型指纹。查看最像的模型、Sol 和 Astra 的家族概率，按对话查日志，选择仅记录异常或在下一个同步钩子暂停。深浅色跟随系统，适合常驻 Codex 侧栏。
 
@@ -65,6 +65,14 @@
 
 **Apple Silicon Mac**　在新版解压目录执行 `sh install.sh` 更新插件，再执行 `sh service.sh update` 更新已安装的后台。更新期间保留扫描开关、设置与当前暂停记录。检测进行中时请等本次完成。保持安装时的 Python 路径和 CODEX_HOME 不变，更新后检查两个钩子的路径与信任状态。
 
+## 检测超时和部分样本
+
+从 1.3.1 起，开始采样前最多等待 60 秒读取历史轮次。三个临时分支准备就绪后，留给模型的时间为 300 秒，包含客户端内部的连接重试。独立检测进程总时限为 600 秒。一次检测仍只创建三个采样请求，不会为补齐样本另开新对话。
+
+展开日志可查看有效样本数、总分支数、耗时、使用的网络配置以及超时、服务端拒绝、限流等原因。仅使用通过校验的样本，失败分支不计分。整组没有可用分数时保持原有暂停状态。若检测期间已切换轮次，只保留诊断信息。历史记录能关联到原始检测文件时，自动补充显示失败原因，原文件保持不变。
+
+Windows 的计划任务可能没有继承终端的代理环境。OpenAI 采样子进程优先沿用已有代理环境。缺失时，只在系统已明确启用本地 HTTP 代理、未配置 PAC、未排除对应域名时复用本地代理。不会扫描端口、改写系统代理或更换模型提供方。其他提供方和 macOS 继续使用原有网络环境。
+
 ## 题库与判断
 
 本版对照 [codex-nerfed-win](https://github.com/tanis90/codex-nerfed-win)、[llm-checker](https://github.com/rcell233/llm-checker) 和 [ModelTrace](https://github.com/xqy2006/ModelTrace/tree/9dfc8ae9e6a162b5a7f27e088bf7db7e2ecca6ab) 的公开版本。采用 ModelTrace 2026 年 12 月 23 日的 23 模型指纹库与同版 v6 评分器。通过本机 Node.js 执行离线评分，输入只包含本次临时分支的回答与期望长度。版本、许可和 SHA-256 记录在 `bank/provenance.json`。
@@ -77,10 +85,10 @@
 
 | 平台 | 安装包 | 后台调度 |
 | --- | --- | --- |
-| Windows x64 | [Windows.zip](https://github.com/ostwa1d/Codex-Model-Guard/releases/download/v1.3.0/Codex-Model-Guard-1.3.0-Windows.zip) | 当前用户的 Windows 计划任务 |
-| Apple Silicon Mac | [macOS-arm64.zip](https://github.com/ostwa1d/Codex-Model-Guard/releases/download/v1.3.0/Codex-Model-Guard-1.3.0-macOS-arm64.zip) | 图形登录用户的两个 LaunchAgent |
+| Windows x64 | [Windows.zip](https://github.com/ostwa1d/Codex-Model-Guard/releases/download/v1.3.1/Codex-Model-Guard-1.3.1-Windows.zip) | 当前用户的 Windows 计划任务 |
+| Apple Silicon Mac | [macOS-arm64.zip](https://github.com/ostwa1d/Codex-Model-Guard/releases/download/v1.3.1/Codex-Model-Guard-1.3.1-macOS-arm64.zip) | 图形登录用户的两个 LaunchAgent |
 
-[SHA-256 校验值](https://github.com/ostwa1d/Codex-Model-Guard/releases/download/v1.3.0/SHA256SUMS.txt) 可与 PowerShell 的 `Get-FileHash` 或 macOS 的 `shasum -a 256` 对照。发行包只含源文件、题库和脚本，未提供签名或公证的安装程序。
+[SHA-256 校验值](https://github.com/ostwa1d/Codex-Model-Guard/releases/download/v1.3.1/SHA256SUMS.txt) 可与 PowerShell 的 `Get-FileHash` 或 macOS 的 `shasum -a 256` 对照。发行包只含源文件、题库和脚本，未提供签名或公证的安装程序。
 
 ### Windows
 
@@ -138,7 +146,7 @@ sh service.sh status
 ## 隐私与本机访问
 
 - 看板只监听 `127.0.0.1:18427`。写操作检查来源和页面密钥。本机能访问该端口的其他进程也能获取看板内容，包括对话标题。请在可信的个人电脑上使用，不要将端口转发到外网。
-- 主动采样请求创建临时、只读的分支，要求模型仅返回数字，并拒绝服务端发来的工具审批请求。请先了解提供方对历史上下文和费用的处理方式。评分在本机完成。定时检测沿用已配置的网络环境，不自动探测本机代理端口。
+- 主动采样请求创建临时、只读的分支，要求模型仅返回数字，并拒绝服务端发来的工具审批请求。请先了解提供方对历史上下文和费用的处理方式。评分在本机完成。定时检测遵循上面的代理规则，不自动探测本机代理端口。
 - 本地检测器会保存探测回答、会话标识、工作路径、模型和诊断记录。列表保留 1 小时仅指显示窗口，磁盘记录不会随之删除。卸载后仍保留本机记录。提交问题时请勿直接上传日志、数据库、控制密钥或个人对话截图。
 
 ## 实现与数据范围
@@ -157,10 +165,11 @@ sh service.sh status
 
 [GitHub Actions](https://github.com/ostwa1d/Codex-Model-Guard/actions/workflows/checks.yml) 在 Windows x64、macOS 15 ARM64、macOS 26 ARM64 上校验原生架构，构建两个发行包，并从对应包解压后运行安装检查。Windows 使用临时目录验证插件安装、后台文件部署和插件卸载，Mac 在临时用户目录中验证插件、MCP、LaunchAgent 注册、启停、更新与移除。
 
-在仓库根目录运行以下测试，Mac 上将 `python` 换为 `python3`。包含 20 轮离线回归、进程间暂停与恢复测试，以及真实 Codex CLI 连接回环地址的模拟模型。CLI 测试使用临时用户目录、空账户和专用测试钩子，检查实际的模型请求、工具调用等待与放行顺序。测试不使用付费模型，也不覆盖已登录桌面客户端的所有行为。
+在仓库根目录运行以下测试，Mac 上将 `python` 换为 `python3`。包含 20 轮离线回归、连接延迟与部分样本测试、进程间暂停与恢复测试，以及真实 Codex CLI 连接回环地址的模拟模型。CLI 测试使用临时用户目录、空账户和专用测试钩子，检查实际的模型请求、工具调用等待与放行顺序。测试不使用付费模型，也不覆盖已登录桌面客户端的所有行为。
 
 ```sh
 python -I -B -X utf8 tests/review.py
+python -I -B -X utf8 tests/test_sampling.py -v
 python -I -B -X utf8 tests/test_hold.py -v
 python -I -B -X utf8 tests/test_codex.py
 ```

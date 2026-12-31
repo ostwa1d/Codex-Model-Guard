@@ -1,6 +1,6 @@
 {
   "name": "codex-model-guard",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Windows 与 Apple Silicon Mac 上的 Sol / Astra 指纹守护与实时看板。查看活跃对话、近期已停止的对话和检测记录，支持异常暂停与恢复复测。",
   "author": {
     "name": "ostwa1d"

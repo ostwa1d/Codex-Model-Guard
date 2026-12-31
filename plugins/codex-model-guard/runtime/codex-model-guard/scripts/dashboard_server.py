@@ -118,8 +118,29 @@ def previous_scores(probe, tid, model):
         return {}
 
 
+@functools.lru_cache(maxsize=300)
+def previous_failure(probe, tid, model):
+    # Recover the specific cause of old NO_SAMPLE results without changing any records.
+    if not (isinstance(probe,str) and re.fullmatch(r"[a-fA-F0-9]{10}",probe) and g.valid_id(tid)):
+        return {}
+    try:
+        sample = g.read(Path(g.detector().PROBES_DIR)/(probe+".json"),{})
+        if sample.get("id") != probe:
+            return {}
+        decision = g.classify(sample,tid,model)
+        if decision.get("issues"):
+            return {k:decision[k] for k in ("issues","attempts","elapsed_s","reason") if k in decision}
+    except (ValueError,OSError,TypeError,KeyError,AttributeError):
+        pass
+    return {}
+
+
 def project(r):
     row = dict(r)
+    partial = type(row.get("samples")) is int and 0 < row["samples"] < 3
+    if (row.get("reason")=="NO_SAMPLE" or partial) and not row.get("attempts") and row.get("probe"):
+        extra = previous_failure(row["probe"],row.get("id"),row.get("model"))
+        row.update({k:v for k,v in extra.items() if k!="reason" or row.get("reason")=="NO_SAMPLE"})
     if row.get("rule")!=g.FAMILY_RULE and row.get("action") in ("IN_FAMILY","OUTSIDE","UNKNOWN"):
         old = previous_scores(row.get("probe"),row.get("id"),row.get("model"))
         row["legacy"]=True
@@ -171,7 +192,7 @@ def event_time(r):
 
 def scan_event(r, dt=None):
     return dict(when=r.get("checked") or dt,kind=r.get("change") or r.get("action"),
-                **{k:r.get(k) for k in ("id","name","model","provider","top","p","probe","action","reason","raw","manual","samples","auto","held","at","was_waiting","superseded","sol","astra","rule","retries","retry_minutes","by_user","recent","unknown","bank")})
+                **{k:r.get(k) for k in ("id","name","model","provider","top","p","probe","action","reason","raw","manual","samples","attempts","issues","elapsed_s","route","auto","held","at","was_waiting","superseded","sol","astra","rule","retries","retry_minutes","by_user","recent","unknown","bank")})
 
 
 def collect_events(recent=(),active=()):
@@ -236,12 +257,12 @@ def snapshot():
                        "scanTime":probe.get("started",0)*1000 if scanning else None,
                        "policy":"default" if mode is None else "on" if mode else "off",
                        "auto":g.automatic(cfg,job["id"]),
-                       **{k:state.get(k) for k in ("top","p","action","reason","checked","raw","manual","revision","probe","samples","sol","astra","legacy","retries","unknown","bank","by_user")}})
+                       **{k:state.get(k) for k in ("top","p","action","reason","checked","raw","manual","revision","probe","samples","attempts","issues","elapsed_s","route","sol","astra","legacy","retries","unknown","bank","by_user")}})
     events = collect_events(recent,active+inactive)
     inactive.sort(key=lambda r:r["detected_at"],reverse=True)
     active.sort(key=lambda r:(not r["held"],r["name"]))
     heartbeat=g.read(g.ROOT/"heartbeat.json",None) or g.read(g.ROOT/"last.json",{})
-    return {"updated":now,"panel_version":"1.3.0","generation":gen,"active":active,"recent":inactive,"events":events,
+    return {"updated":now,"panel_version":"1.3.1","generation":gen,"active":active,"recent":inactive,"events":events,
             "settings":{k:cfg[k] for k in ("normal","paused","auto","version")},"choices":g.CHOICES,
             "last":heartbeat.get("finished"), "health":heartbeat.get("status")}
 

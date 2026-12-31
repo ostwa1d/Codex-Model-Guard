@@ -16,7 +16,7 @@ is-gpt-nerfed 的许可核对自 [ff0d7c0](https://github.com/kiyoakii/is-gpt-ne
 
 - [题面来源 prompts.mjs](https://github.com/xqy2006/ModelTrace/blob/9dfc8ae9e6a162b5a7f27e088bf7db7e2ecca6ab/codex-plugin/modeltrace-guard/scripts/prompts.mjs) 经 Windows 移植和本地改写后，形成两种语言、各两种表述的同类任务。目标是观察数字选择的统计偏好。题面与抽样代码位于 [codex_appserver.py](codex_appserver.py)。
 - [原始指纹库](https://github.com/xqy2006/ModelTrace/blob/9dfc8ae9e6a162b5a7f27e088bf7db7e2ecca6ab/data/unified_bank.json) 与 [原始评分器](https://github.com/xqy2006/ModelTrace/blob/9dfc8ae9e6a162b5a7f27e088bf7db7e2ecca6ab/codex-plugin/modeltrace-guard/scripts/fingerprint-core.mjs) 的文件路径、提交号与 SHA-256 见 [provenance.json](bank/provenance.json)。评分器通过本地 Node.js 调用。
-- 本地修改包括双语题面变体、排除失败样本、只读采样参数、显式代理选项、全局概率校验、Windows 与 Apple Silicon Mac 的会话数据库定位和 Python / Node.js 适配。定时监测、50% 家族阈值、暂停与恢复、看板和 MCP 查询属于本项目的应用层设计。上游的测试结果不能直接作为本项目的准确率。
+- 本地修改包括采样进程网络环境传递、读取历史与回复超时调整、双语题面变体、排除失败样本、只读采样参数、显式代理选项、全局概率校验、Windows 与 Apple Silicon Mac 的会话数据库定位和 Python / Node.js 适配。定时监测、50% 家族阈值、暂停与恢复、看板和 MCP 查询属于本项目的应用层设计。上游的测试结果不能直接作为本项目的准确率。
 - 本项目新增代码的许可见 [LICENSE-Model-Guard.txt](LICENSE-Model-Guard.txt)。修改或再分发请一并保留适用的版权与许可声明。
 
 ## 思路与对照

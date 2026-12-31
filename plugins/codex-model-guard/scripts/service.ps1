@@ -88,11 +88,11 @@ if ($Action -eq 'Update' -or (-not $existing -and $Action -in @('Install','Stage
                 Start-Sleep -Milliseconds 650
                 try {
                     $status = Invoke-RestMethod -Uri 'http://127.0.0.1:18427/api/status' -TimeoutSec 4
-                    $ready = ($status.panel_version -eq '1.3.0' -and $null -ne $status.settings)
+                    $ready = ($status.panel_version -eq '1.3.1' -and $null -ne $status.settings)
                 } catch { $ready = $false }
             } while (-not $ready -and (Get-Date) -lt $deadline)
             if (-not $ready) { throw 'Updated dashboard did not answer the health check. Inspect Service.ps1 Status.' }
-            Write-Output 'Dashboard 1.3.0 responded on loopback.'
+            Write-Output 'Dashboard 1.3.1 responded on loopback.'
         }
         Write-Output 'Service files updated. Existing hook definitions and scan preferences preserved.'
         return

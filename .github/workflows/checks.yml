@@ -41,6 +41,8 @@ jobs:
           codex --version
       - name: Build and verify both release packages
         run: python -I -B -X utf8 tests/package.py --ci-extract ${{ runner.os == 'Windows' && 'Windows' || 'macOS-arm64' }}
+      - name: Slow connections, proxy inheritance and sample diagnostics
+        run: python -I -B -X utf8 tests/test_sampling.py -v
       - name: Cross-process pause, recovery, timeout and concurrent controls
         run: python -I -B -X utf8 tests/test_hold.py -v
       - name: Real Codex CLI hooks with loopback model

@@ -251,7 +251,7 @@ def guard(action):
 def wait_panel():
     until=time.monotonic()+70
     while time.monotonic()<until:
-        if panel_status().get("panel_version")=="1.3.0":
+        if panel_status().get("panel_version")=="1.3.1":
             return
         time.sleep(.25)
     raise RuntimeError("Dashboard unavailable. Check port 18427 and the Codex state database.")

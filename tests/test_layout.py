@@ -30,7 +30,7 @@ def sample():
     job=dict(id="a",name="分析月度销售趋势",model="gpt-6.3-astra",turn="t",provider="x",checked="2026-12-31T14:50:00+08:00",
         policy="default",auto=True,phase="running",verdict="match",held=False,sol=0.00001,astra=.9821,unknown=.011,scanning=False,
         due=now+1200,top="gpt-6.3-astra",p=.9821,bank="2026-12-23")
-    return dict(panel_version="1.3.0",updated=now,last=time.strftime("%Y-%m-%dT%H:%M:%S%z",time.localtime(now-10)),health="OK",generation="abc",
+    return dict(panel_version="1.3.1",updated=now,last=time.strftime("%Y-%m-%dT%H:%M:%S%z",time.localtime(now-10)),health="OK",generation="abc",
         settings=dict(normal=30,paused=10,auto=True,version=0),choices=[5,10,15,20,30,45,60,90,120],active=[job],recent=[],
         events=[dict(job,timestamp=int((now-i*11)*1000),kind="PASS",id=str(i%4),name=["年度总结","研发进度","用户体验","报表核对"][i%4]) for i in range(35)])
 
@@ -96,6 +96,11 @@ for(const patch of [{top:'gpt-5.6-luna',p:.8,sol:.1,astra:.1,unknown:0,verdict:'
  if(patch.top?.startsWith('claude')&&(!winner.includes('库外概率')||!winner.includes('Haiku 4.5')||!winner.includes('9.00%')))throw Error('missing unknown warning');
  if(patch.unknown===1&&(!winner.includes('库外概率')||winner.includes('最像')))throw Error('outside-only result');
  if((patch.legacy||patch.scanning||patch.verdict==='retry')&&winner)throw Error('stale winner');
+}
+const diagnostic=describe({...base,timestamp:Date.now(),kind:'PASS',samples:2,attempts:3,
+ elapsed_s:162.4,route:'system',issues:{SAMPLE_TIMEOUT:1}}).textContent;
+for(const expected of ['2 / 3','162.4 秒','采样超时 × 1','系统本地代理']){
+ if(!diagnostic.includes(expected))throw Error('missing branch diagnostic '+expected);
 }
 const savedEvents=data.events,originalSettings=data.settings;
 data.active=[];data.events=[];drawRows();countdown();drawLog(true);capture();

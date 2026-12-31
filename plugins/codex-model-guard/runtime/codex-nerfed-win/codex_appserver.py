@@ -219,7 +219,7 @@ def read_thread(app: AppServer, thread_id: str) -> dict:
 
 def list_turns(app: AppServer, thread_id: str, limit: int = 6) -> list[dict]:
     data = (app.request("thread/turns/list", {"threadId": thread_id, "limit": limit, "itemsView": "notLoaded",
-                                              "sortDirection": "desc"}, 20) or {}).get("data") or []
+                                              "sortDirection": "desc"}, 60) or {}).get("data") or []
     return [t for t in data if isinstance(t.get("id"), str)]
 
 
@@ -409,23 +409,23 @@ def run_turns(app: AppServer, forks: list[dict], deadline: float, parallel: bool
 
 def probe_thread(codex_bin: str, thread_id: str, queries: int = 3, languages=("zh", "en"), timeout_s: float = 180,
                  parallel: bool = True, rng: random.Random | None = None, busy_wait_s: float = 0.0, on_wait=None,
-                 originator: str | None = None) -> dict:
+                 originator: str | None = None, env: dict | None = None) -> dict:
     """Fork `thread_id` `queries` times (same finished turn), ask each fork for a number sequence, return the answers.
     A thread with a live turn is forked at its previous finished turn; if none is forkable, wait up to `busy_wait_s`."""
     rng = rng or random.Random()
     t0 = time.time()
-    app = AppServer(codex_bin, originator=originator)
+    app = AppServer(codex_bin, env=env, originator=originator)
     try:
         app.initialize()
         thread = read_thread(app, thread_id)
         turn, first = fork_at_latest_finished_turn(app, thread, on_wait=on_wait, wait_until=t0 + busy_wait_s)
-        deadline = time.time() + timeout_s
         forks = [first]
         for _ in range(max(1, int(queries)) - 1):
             forks.append(fork_ephemeral(app, thread, turn["id"]))
         for fork, (lang, variant, count) in zip(forks, question_set(rng, languages, len(forks))):
             fork.update(language=lang, count=count, variant=variant, prompt=fork_prompt(lang, count, variant))
-        run_turns(app, forks, deadline, parallel=parallel)
+        # Do not let fork preparation eat into the response budget.
+        run_turns(app, forks, time.time()+timeout_s, parallel=parallel)
     finally:
         app.close()
     return {
