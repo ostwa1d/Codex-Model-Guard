@@ -60,6 +60,19 @@ class Sampling(unittest.TestCase):
         self.addCleanup(m.stop)
         g.save(self.root/"enabled.json",{"generation":"test"})
 
+    def test_replacing_heartbeat_does_not_clear_hold(self):
+        path=Mock()
+        path.read_text.side_effect=[PermissionError(),PermissionError(),'{"held":true}']
+        with patch.object(g.time,"sleep") as sleep:
+            self.assertTrue(g.read(path,{})["held"])
+            self.assertEqual(sleep.call_count,2)
+            path.read_text.side_effect=PermissionError()
+            with self.assertRaises(PermissionError):
+                g.read(path,{})
+            self.assertEqual(sleep.call_count,7)
+            path.read_text.side_effect=FileNotFoundError()
+            self.assertEqual(g.read(path,{}),{})
+
     def test_slow_streams_finish_without_resubmission(self):
         for limit,expected in ((140,0),(g.SAMPLE_TIMEOUT,3)):
             rpc=SlowTransport()

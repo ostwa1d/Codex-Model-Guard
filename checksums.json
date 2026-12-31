@@ -30,7 +30,7 @@
     },
     {
       "path": "plugins/codex-model-guard/runtime/codex-model-guard/scripts/guard.py",
-      "sha256": "bab28570bba55b5e2890ad0e261e5f15cb76f2dc6ff10455324f5389c46cee65"
+      "sha256": "a856f4b7140a46a1388326e7f11332cf7fa8628f774aa7a3a1e295171b353301"
     },
     {
       "path": "plugins/codex-model-guard/runtime/codex-model-guard/scripts/panel.html",

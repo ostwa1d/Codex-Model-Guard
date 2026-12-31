@@ -66,10 +66,17 @@ def stamp():
 
 
 def read(path, default=None):
-    try:
-        return json.loads(path.read_text(encoding="utf-8-sig"))
-    except FileNotFoundError:
-        return default
+    # A Windows reader can briefly lose access while another process replaces the file.
+    # Preserve real access failures. They must not be interpreted as a missing hold.
+    for attempt in range(6):
+        try:
+            return json.loads(path.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            return default
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(.025)
 
 
 def atomic(path, content):
